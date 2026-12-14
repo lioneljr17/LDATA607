@@ -1,0 +1,204 @@
+---
+title: "Analyzing the Impact of Weather & Seasonal Trends on Flight Delays"
+subtitle: "DATA 607 Final Project Presentation"
+author: "Lionel Jr. Desroses"
+date: "16 December 2026"
+format:
+  revealjs:
+    width: 1920
+    height: 1080
+    margin: 0.05
+    theme: simple
+    transition: slide
+    slide-number: true
+    preview-links: auto
+    chalkboard: true
+    logo: ""
+    footer: "DATA 607 Final Project | Flight & Weather Analysis"
+execute:
+  echo: false
+  warning: false
+  message: false
+---
+
+## Motivation & Research Objective
+
+:::: {.columns}
+
+::: {.column width="50%"}
+### Why Analyze Flight Delays?
+-When planning a trip, I often wonder whether certain seasons or times of day are better for flying, especially when it comes to avoiding delays. I wanted to explore whether historical flight and weather data could help answer that question rather than relying on assumptions. 
+
+- Goal: My goal is to analyze flight delays at major U.S. airports throughout 2025 and identify patterns related to seasons, departure times, and weather conditions. I also want to use what I learn to build a simple prediction tool that could help travelers choose better times to fly.
+:::
+
+::: {.column width="50%"}
+### Primary Questions
+1. How significantly do **precipitation, snowfall, and wind speed** increase delay rates?
+2. Which **seasons and times of day** are most vulnerable to disruption?
+3. Can we build a **predictive risk model** and **interactive tool** to guide traveler scheduling?
+:::
+
+::::
+ 
+---
+
+## Data Architecture & Sources
+
+We integrated **two distinct, complementary data sources** following the **OSEMN** framework:
+
+| Data Source | Source Type | Volume | Description |
+|:---|:---|:---|:---|
+| **Bureau of Transportation Statistics (BTS)** | 12 Monthly CSVs (archive) | **818,063** flights | All 2025 departures from **JFK, LGA, EWR, BOS, ATL** |
+| **Open-Meteo Archive API** | Web REST API / JSON | **43,800** hourly records | Hourly temp, rain, snow, wind, pressure in local timezone |
+
+---
+
+## Technical Challenges & Solutions
+
+::: {.callout-important}
+### Challenge 1: Temporal & Timezone Harmonization
+- **Problem**: Flight scheduled departure times were recorded in local `HHMM` (e.g., `0659`), while weather timestamps used ISO format.
+- **Solution**: Engineered integer departure hours (`0..23`) and queried Open-Meteo with explicit `timezone = "America/New_York"` to achieve a **100% natural key join** across all 818k flights.
+:::
+
+::: {.callout-note}
+### Challenge 2: Offline Reproducibility vs. Live APIs
+- **Problem**: Depending on live network calls can cause report compilation failure.
+- **Solution**: Built an automated API pipeline with local caching (`weather_2025_airports.csv`) for zero-dependency offline reproduction.
+:::
+
+---
+
+## Seasonal & Airport Delay Rates
+
+```{r fig-seasonal}
+#| fig-align: center
+knitr::include_graphics("reports/figures/fig1_seasonal_delays.png")
+```
+
+- **Summer exhibited the highest delay rate (27.0%)**, exceeding Winter (22.8%).
+- Convective thunderstorms combined with peak passenger volumes drive severe summer disruptions.
+
+---
+
+## The Compounding Daily Delay Cascade
+
+```{r fig-heatmap}
+#| fig-align: center
+knitr::include_graphics("reports/figures/fig2_hourly_heatmap.png")
+```
+
+- Morning departures (05:00–07:00) maintain **< 10% delay risk**.
+- Evening departures (18:00–21:00) exceed **30–35% delay rates** across all major hubs due to cascading turnaround delays.
+
+---
+
+## Meteorological Impact: Rain, Snow & Wind
+
+:::: {.columns}
+
+::: {.column width="50%"}
+```{r fig-weather}
+knitr::include_graphics("reports/figures/fig3_weather_conditions.png")
+```
+:::
+
+::: {.column width="50%"}
+```{r fig-wind}
+knitr::include_graphics("reports/figures/fig4_wind_vs_delay.png")
+```
+:::
+
+::::
+
+- Adverse weather increases delay rates from **21.1% (Clear) to 37.3% (Heavy Rain)**.
+- Sustained surface winds over **25 km/h** trigger immediate delay surges.
+
+---
+
+## Statistical Hypothesis Testing
+
+Rigorous hypothesis testing confirms all observed effects are statistically significant ($p < 0.001$):
+
+1. **Weather Independence Test ($\chi^2 = 6,583.2, p < 2.2 \times 10^{-16}$)**
+   - Departure delay ($\ge 15$ min) is strongly dependent on weather conditions.
+2. **Seasonal Variance ANOVA ($F = 950.5, p < 2.2 \times 10^{-16}$)**
+   - Mean delays differ significantly across seasons (Summer: $19.7$ min vs. Fall: $11.1$ min).
+3. **Welch Two-Sample $t$-Test ($t = 61.23, p < 2.2 \times 10^{-16}$)**
+   - Adverse weather adds an average of **+12.69 minutes** to flight departure delay ($95\%\text{ CI: } [12.28, 13.09]$).
+
+---
+
+## Predictive Modeling: Logistic Regression
+
+Multivariable logistic regression trained on **Jan–Sep 2025 (599,244 flights)** and evaluated on **Oct–Dec 2025 (202,621 flights)**:
+
+| Feature | Odds Ratio (OR) | 95% Confidence Interval | p-value |
+|:---|:---:|:---:|:---:|
+| **Snowfall (per cm)** | **1.82** | [1.62, 2.04] | $< 2.2 \times 10^{-16}$ |
+| **Evening Departure (17–22h)** | **3.46** | [3.40, 3.51] | $< 2.2 \times 10^{-16}$ |
+| **Afternoon Departure (12–17h)** | **2.16** | [2.12, 2.19] | $< 2.2 \times 10^{-16}$ |
+| **Summer Season** | **1.45** | [1.41, 1.50] | $< 2.2 \times 10^{-16}$ |
+| **Precipitation (per mm)** | **1.14** | [1.13, 1.15] | $< 2.2 \times 10^{-16}$ |
+| **Wind Speed (per km/h)** | **1.02** | [1.02, 1.02] | $< 2.2 \times 10^{-16}$ |
+
+---
+
+## Predictive Model Performance (ROC Curve)
+
+```{r fig-roc}
+#| fig-align: center
+knitr::include_graphics("reports/figures/fig5_model_roc.png")
+```
+
+- **Out-of-sample AUC = 0.650** on holdout Q4 2025 data.
+- Tuned operational threshold ($p \approx 0.25$) achieves high recall for actionable delay warnings.
+
+---
+
+## Beyond-Class Feature: Interactive Shiny App
+
+:::: {.columns}
+
+::: {.column width="55%"}
+### Interactive Delay Risk Estimator (`app.R`)
+- Real-time probability calculation using the trained logistic model.
+- Dynamic input controls: **Airport, Season, Departure Hour, Day Type, Temp, Precip, Snow, Wind**.
+- Instant sensitivity comparison and travel recommendations.
+- Run locally with: `shiny::runApp("scripts/app.R")`
+:::
+
+::: {.column width="45%"}
+::: {.callout-tip}
+### Dynamic Traveler Advice
+- **Low Risk (< 20%)**: Morning flights in Fall/Spring with clear weather.
+- **High Risk (> 35%)**: Evening flights in Summer or Winter snow events.
+:::
+:::
+
+::::
+
+---
+
+## Conclusions & Travel Recommendations
+
+1. **Optimal Flight Scheduling**: Book **early morning flights (05:00–08:00)** to avoid cumulative airspace congestion.
+2. **Seasonal Planning**: Fall offers the highest on-time reliability (**80.5% on-time rate**), while Summer is the most delay-prone (**27.0% delay rate**).
+3. **Weather Preparedness**: Snowfall ($+82\%\text{ odds/cm}$) and heavy rain ($+14\%\text{ odds/mm}$) warrant active monitoring and early rebooking.
+4. **When to Fly**: Early morning flights (05:00–08:00) during Fall (September–November) offer the highest reliability across all major airports, with delay rates under **10–12%**.
+5. **Weather vs. Cascades**: While severe weather (snow $\ge 2$ cm or rain $\ge 5$ mm) doubles delay risk, **departure time of day** exerts an even larger overall effect on delay odds ($OR = 3.46$ for evening flights).
+6. **Airport Resilience**: JFK exhibited the lowest overall delay rate (21.1%) among New York area airports, while ATL operates with high consistency despite managing over 300,000 departures annually.
+
+---
+
+## Thank You!
+
+### Questions & Discussion
+
+- **Author**: Lionel Jr. Desroses
+- **Course**: DATA 607 Final Project
+- **Deliverables**:
+  - `DATA607_Final_Project.html` (Full Report)
+  - `presentation.html` (Slide Deck)
+  - `scripts/app.R` (Interactive Shiny App)

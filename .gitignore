@@ -1,0 +1,9 @@
+# Raw multi-gigabyte monthly CSV archives exceeding GitHub 100MB file limit
+archive/*.csv
+
+# RStudio & local environment files
+.Rproj.user/
+.Rhistory
+.RData
+.Ruserdata
+.DS_Store
